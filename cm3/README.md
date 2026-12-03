@@ -1,34 +1,34 @@
-# CM3 — Un service utile : utilisateur, valeur, audience
+# Recharge France — service pour les particuliers
 
-**Pour un chargé d’étude de déploiement de bornes, Recharge France compare en quelques secondes les points de recharge recensés par voiture électrique d’un département au repère métropolitain, afin de préparer une étude locale.**
+**Utilisateur : un particulier qui prépare un trajet inhabituel en voiture électrique et veut repérer une borne déclarant une prise compatible, près de sa destination ou sur son parcours.**
 
-Consignes consultées le 23 octobre 2026 : https://mae.iae-mod.fr/seances/seance-cm-3.html (version publiée « Un service utile »).
+Le marché étudié est la recharge accessible au public. Le service final s’adresse aux automobilistes ; l’analyse territoriale du CM2 apporte un contexte de marché et ne constitue pas une preuve de demande pour notre application. La valeur envisagée est de simplifier la préparation d’une recharge, en gardant visibles les informations inconnues et les limites des sources. Elle reste à confronter à des conducteurs.
 
-## Ce qui est réalisé
-- Proposition de valeur et public cible définis ; service distinct d’un outil de navigation en temps réel. Question utilisateur : « Comment mon département se situe-t-il, et que dois-je vérifier avant une étude locale ? »
-- [Écran interactif](index.html) : un département, un graphique, une carte des sites et une phrase de lecture ; export du résultat, lien vers la sélection et trois étapes concrètes pour préparer une étude locale.
-- [Données agrégées](donnees.json) reprises du CM2, sources et limites visibles dans l’interface.
-- [Protocole de cinq premiers tests](protocole_tests.md), [grille de retours](retours_tests.csv), [modèle d’issue](modele_issue.md) et [message de recrutement prêt à adapter](message_test.md).
-- [Relevé initial d’audience](suivi_audience.csv) et [plan de mesure](plan_mesure.md).
-- [Vérifications techniques](validation_technique.md) et [publication préparée](publication.md).
+## Consulter le rendu et essayer
 
-## Visualiser
-Sur le PC où le serveur local est lancé : http://127.0.0.1:8767/cm3/index.html?departement=63
+- [Service publié, ouverture sur la carte](https://sauverspl-tech.github.io/ProjetX-Recharge-Electrique/)
+- [Notre étude : marché, sources, résultats, recommandation et limites](https://sauverspl-tech.github.io/ProjetX-Recharge-Electrique/#etude)
+- [Cinq activités de test](https://sauverspl-tech.github.io/ProjetX-Recharge-Electrique/#tester)
+- [Chiffres historiques par département](https://sauverspl-tech.github.io/ProjetX-Recharge-Electrique/#donnees)
 
-Sinon télécharger et extraire le dépôt, démarrer un serveur local à sa racine (voir README principal), puis ouvrir /cm3/index.html. GitHub affiche le code du HTML ; le [comparateur publié](https://sauverspl-tech.github.io/ProjetX-Recharge-Electrique/) est accessible sans téléchargement.
+## Parcours actuel
 
-Exemple Puy-de-Dôme : 1 520 points en accès libre / 13 412 voitures électriques × 100 = **11,3**, contre **10,8** sur les 96 départements métropolitains. Ce n’est pas une preuve de suffisance ou de rentabilité.
+1. Rechercher une ville ou un code postal français et sélectionner la destination.
+2. Ajouter ou gérer sa voiture : modèle, version et fiche technique ; profil mémorisé sur ce navigateur.
+3. Chercher autour de la destination dans un rayon réglable, ou choisir un départ pour explorer un trajet routier.
+4. Ouvrir une station : prises, puissance, accès, prix ou statut lorsqu’ils sont disponibles, puis itinéraire Waze, Plans Apple ou Google Maps.
 
-## Choix et limites
-Le CM2 conserve l’analyse détaillée ; le CM3 donne une réponse directement lisible pour préparer une étude. Les 109 territoires restent sélectionnables, mais les 13 hors du périmètre comparable n’affichent pas de ratio comparatif. Les points IRVE sont recensés au 22 octobre 2026 et le parc SDES au 1er janvier 2026. Seuls les VP entièrement électriques entrent dans le dénominateur. Les exclusions géographiques et le défaut de couverture de certaines zones restent ceux du CM2.
+Les caractéristiques du moteur et les limites de recharge sont distinctes. Les données communautaires restent à vérifier. Le trajet relie les centres des communes ; son couloir de 5 km est mesuré à vol d’oiseau. Aucune disponibilité à l’arrivée ni autonomie entre étapes n’est garantie. Le catalogue et les flux ne sont pas exhaustifs. Les données inconnues ne sont pas remplacées par zéro.
 
-## Ce qui reste à faire réellement
-1. Faire valider le public et l’écran par l’enseignant.
-2. Publication réalisée : [GitHub Pages](https://sauverspl-tech.github.io/ProjetX-Recharge-Electrique/), vérifié dans le navigateur après activation et relance du déploiement.
-3. Recruter cinq personnes, observer leurs essais et renseigner la grille : **aucun test humain réalisé à ce stade**.
-4. Publier le message uniquement dans un espace autorisé, puis traiter les retours et refaire les relevés aux séances suivantes.
+## État des preuves au 3 décembre 2026
 
-Au 23 octobre : 0 étoile, 0 fork, 0 issue ouverte et 0 fermée sur le dépôt de travail. Le relevé historique concernait un dépôt privé. Le dépôt est maintenant public : Traffic doit être revérifié avec un compte disposant des droits nécessaires ; les valeurs inconnues restent manquantes, pas zéros. Les visites du prototype ne sont pas mesurées. Ne pas présenter les contrôles de Codex comme une validation par des utilisateurs.
+Le site est publié. Les parcours carte, destination, trajet, fiche de station, sauvegarde et suppression de voiture ont été contrôlés techniquement. Une largeur mobile a été simulée dans Chrome ; cela ne remplace pas un essai sur téléphone réel.
+
+Aucun essai humain n’est documenté dans [retours_tests.csv](retours_tests.csv) : les contrôles de l’assistant ne sont pas une validation par des conducteurs. La [grille de test](https://sauverspl-tech.github.io/ProjetX-Recharge-Electrique/#tester) propose cinq missions à observer sans aide. Les relevés d’audience du dépôt restent historiques ; les visites du site ne sont pas mesurées. Ne pas inventer d’audience cumulée ni de taux de réussite.
+
+Les séances CM3, CM5 et CM6 sont des séances de pratique ; la proposition de valeur et les essais utilisateurs relèvent des notions du CM4 dans le programme actuel. Les notes ci-dessous conservent l’historique de préparation et les règles techniques. Les premiers fichiers ont été préparés en octobre ; ils ne signifient pas que chaque étape a été validée par l’enseignant.
+
+Pour tester localement, servir la racine du dépôt puis ouvrir `/cm3/`. Sur GitHub, le HTML affiche son code : utiliser les liens du site publié ci-dessus.
 
 
 ## Carte départementale des sites de recharge
