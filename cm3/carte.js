@@ -241,7 +241,7 @@
     }
     return marker;
   }
-  function update(){
+  function update(){if(requested==='overview'){$('search-status').textContent='';return;}
     updateQuick();updateStationStatus();if(!requested)return;
     const now=Date.now(),usable=enabled()&&!lastError&&lastFetched&&now-lastFetched<=90000?liveIndex:null;
     const rows=sites.map(s=>rowFor(s,usable,now)),total={available:0,busy:0,out:0,reserved:0,unknown:0};
@@ -270,7 +270,7 @@
     $('station-results').innerHTML=listed.map((r,i)=>'<li class="station-result"><div><button class="station-open" type="button" data-result="'+i+'">'+esc(displayName(r.site))+'</button><p>'+esc(r.site.adresse||'Adresse non renseignée')+'</p><p class="station-meta">'+esc(equipmentLabel(r.site))+'</p><span class="result-status '+(r.c.available?'has-free':'')+'">'+esc(summary(r.c))+'</span></div><div class="station-result-values">'+(r.distance!=null?'<strong>'+fmt(r.distance,1)+' km</strong><small>à vol d’oiseau</small>':'')+'<b class="result-price">'+(r.price?fmt(r.price[0],2)+' €/kWh':priceGrids[key(r.site)]?'Grille disponible':'Prix inconnu')+'</b>'+(r.price?'<small>'+(r.price[2]==='network'?'référence réseau · ':r.price[2]==='community'?'validé par le groupe · ':'déclaré le ')+esc(r.price[1])+'</small>':'')+'</div></li>').join('');
   }
   async function refresh(){
-    if(!requested||!enabled()||document.hidden||fetching||!active())return;
+    if(!requested||requested==='overview'||!enabled()||document.hidden||fetching||!active())return;
     fetching=true;lastError='';$('live-refresh').disabled=true;update();
     controller=new AbortController();const timeout=setTimeout(()=>controller?.abort(),25000);
     try{
@@ -279,10 +279,12 @@
     }catch(e){liveIndex=null;lastFetched=0;lastError=e.name==='AbortError'?'Le flux n’a pas répondu à temps.':e.message;}
     finally{clearTimeout(timeout);controller=null;fetching=false;$('live-refresh').disabled=false;update();}
   }
-  function timers(){clearInterval(pollTimer);clearInterval(ageTimer);if(requested&&enabled()&&!document.hidden&&active()){pollTimer=setInterval(refresh,60000);ageTimer=setInterval(update,15000);}}
+  function timers(){clearInterval(pollTimer);clearInterval(ageTimer);if(requested&&requested!=='overview'&&enabled()&&!document.hidden&&active()){pollTimer=setInterval(refresh,60000);ageTimer=setInterval(update,15000);}}
   async function show(code){
+    code=code||'overview';
     window.rechargeExtraActive=code==='route'||code==='favorites';requested=code;$('station-detail').hidden=true;activeStation=null;const current=++revision;sites=[];entries.clear();if(markers)markers.clearLayers();if(boundary){map.removeLayer(boundary);boundary=null;}
     $('map-section').hidden=!code;$('map-empty').hidden=!!code;if(!code){timers();return;}
+    if(code==='overview'){stopWatch();origin=null;window.rechargeNearbyActive=false;$('station-map').hidden=false;try{initialize();paintOrigin();selectedBounds=null;map.setView([46.6,2.4],6);map.invalidateSize();$('map-title').textContent='Où voulez-vous aller ?';$('map-summary').textContent='Choisissez une destination ou cherchez autour de vous.';$('map-status').textContent='Les bornes apparaissent après une recherche. Aucune localisation automatique.';$('map-reset').hidden=false;$('search-here').disabled=false;switchResultView('map');}catch(e){$('map-summary').textContent=e.message;}timers();return;}
     $('map-summary').textContent='Chargement des stations…';$('map-summary').classList.remove('map-error');$('station-map').hidden=true;
     try{
       const data=await payload();await equipmentReady;await priceGridsReady;await accessReady;if(current!==revision)return;
@@ -305,7 +307,7 @@
   function setOrigin(point){
     clearRoute(false);origin=point;window.rechargeNearbyActive=true;$('leave-nearby').hidden=false;
     $('near-status').textContent=point.source==='gps'?'Position utilisée dans cet onglet'+(point.accuracy?' · précision estimée ± '+fmt(point.accuracy)+' m':'')+'. Les distances sont à vol d’oiseau.':'Recherche autour du centre de la carte, sans accès à votre position.';
-    show('nearby');
+    return show('nearby');
   }
   function resetNearby(){stopWatch();origin=null;window.rechargeNearbyActive=false;$('leave-nearby').hidden=true;$('near-status').textContent='Localisation arrêtée. Vous pouvez choisir un département.';paintOrigin();show($('departement').value);}
   $('locate-me').onclick=()=>{
@@ -341,7 +343,13 @@
   document.addEventListener('visibilitychange',()=>{timers();if(!document.hidden){update();if(!lastFetched||Date.now()-lastFetched>60000)refresh();}});
   window.addEventListener('departement-change',event=>{clearRoute(false);if(origin){stopWatch();origin=null;window.rechargeNearbyActive=false;$('leave-nearby').hidden=true;$('near-status').textContent='Vue par département. Localisation arrêtée.';}show(event.detail);});
   window.addEventListener('vue-change',event=>{timers();if(event.detail==='carte'&&map){requestAnimationFrame(fit);if(!lastFetched||Date.now()-lastFetched>60000)refresh();}});
-  if($('departement').value)show($('departement').value);
+  
+  window.RechargeMap={
+    async destination(city,radiusKm=10){if(!city?.centre?.coordinates?.slice(0,2).every(Number.isFinite))throw Error('Destination invalide.');$('near-radius').value=String(radiusKm);stopWatch();await setOrigin({lat:city.centre.coordinates[1],lon:city.centre.coordinates[0],source:'destination'});$('near-status').textContent='Recherche autour de '+city.nom+' ; distances à vol d’oiseau.';$('map-title').textContent='Bornes autour de '+city.nom;drawer(false);if($('map-summary').classList.contains('map-error'))throw Error($('map-summary').textContent);},
+    cancelJourney(){clearRoute(false);stopWatch();origin=null;window.rechargeNearbyActive=false;show('overview');},
+    async journey(from,to){clearRoute(false);routeChoices={from:[from],to:[to]};for(const [id,c] of [['from',from],['to',to]]){const option=document.createElement('option');option.value='0';option.textContent=c.nom;$('route-'+id+'-choice').replaceChildren(option);$('route-'+id+'-choice').value='0';$('route-'+id).value=c.nom;}$('route-width').value='5';await $('route-go').onclick();return {ok:!!route,label:$('route-status').textContent,km:route?route.distance/1000:null,minutes:route?route.duration/60:null,duration:route?durationLabel(route.duration/60):null};}
+  };
+show($('departement').value||'overview');
 })();
 
 
