@@ -248,7 +248,8 @@
     const rows=sites.map(s=>rowFor(s,usable,now)),total={available:0,busy:0,out:0,reserved:0,unknown:0};
     rows.forEach(r=>Object.keys(total).forEach(k=>total[k]+=r.c[k]));
     const query=normalize($('station-search').value).trim();
-    const matches=rows.filter(r=>compatibleEquipment(equipment[key(r.site)]||[],profile)&&($('quick-budget').dataset.active!=='yes'||r.price&&r.price[0]<=.5)&&matchesEquipment(equipment[key(r.site)]||[],$('plug-filter').value,Number($('power-filter').value))&&(!$('favorites-only').checked||favorites.has(key(r.site)))&&(!query||normalize([r.site.nom,r.site.adresse,r.site.operateur].join(' ')).includes(query))&&(!$('live-only').checked||r.c.available>0)).sort(route&&simplePlan?(a,b)=>(simpleCandidates.get(key(a.site))?.along??0)-(simpleCandidates.get(key(b.site))?.along??0):compareRows($('station-sort').value));
+    const matches=rows.filter(r=>compatibleEquipment(equipment[key(r.site)]||[],profile)&&($('quick-budget').dataset.active!=='yes'||r.price&&r.price[0]<=.5)&&matchesEquipment(equipment[key(r.site)]||[],$('plug-filter').value,Number($('power-filter').value))&&(!$('favorites-only').checked||favorites.has(key(r.site)))&&(!query||normalize([r.site.nom,r.site.adresse,r.site.operateur].join(' ')).includes(query))&&(!$('live-only').checked||r.c.available>0)).sort(route&&simplePlan?(a,b)=>simplePlan.candidates.findIndex(c=>key(c.site)===key(a.site))-simplePlan.candidates.findIndex(c=>key(c.site)===key(b.site)):compareRows($('station-sort').value));
+    if(route&&simplePlan)renderPauseChoices(matches);
     const shown=matches.slice(0,1000),visible=new Set(shown.map(r=>key(r.site)));
     for(const [id,m] of entries)if(!visible.has(id)&&markers.hasLayer(m))markers.removeLayer(m);
     for(const row of shown){
@@ -356,13 +357,25 @@
     simplePlan.candidates.forEach(c=>simpleCandidates.set(key(c.site),c));
     const out=$('simple-journey');out.hidden=false;const arrived=simplePlan.destinationSOC,rest=simplePlan.kind==='rest',needed=arrived<20;
     out.replaceChildren();const strong=document.createElement('strong');
-    strong.textContent=rest?'Une pause avec une petite recharge ?':!needed&&!simplePlan.restDue?'Pas de recharge nécessaire selon cette estimation':simplePlan.candidates.length?'Choisissez votre prochaine pause':'Prévoyez une pause plus tôt';out.append(strong);
-    const p=document.createElement('p');p.textContent=rest?(simplePlan.candidates.length?simplePlan.candidates.length+' bornes vers 1 h 40–2 h de conduite · pause de 20 min.':'Aucune borne compatible trouvée vers 2 h. Faites une pause même sans recharge.'):!needed&&!simplePlan.restDue?'Arrivée estimée à '+Math.round(arrived)+' %.':simplePlan.candidates.length?simplePlan.candidates.length+' bornes · arrivée 5–20 %. Privilégiez 20 %.':'Aucune borne dans la fenêtre prévue. Cherchez plus tôt ; n’attendez pas 5 %.';out.append(p);
+    strong.textContent=rest?'Une pause avec une petite recharge ?':!needed&&!simplePlan.restDue?'Pas de recharge nécessaire selon cette estimation':simplePlan.candidates.length?(simplePlan.restDue?'Recharge à prévoir avant la pause des 2 h':'Choisissez votre prochaine pause'):'Prévoyez une pause plus tôt';out.append(strong);
+    const p=document.createElement('p');p.textContent=simplePlan.fallback?'Pas de borne dans la fenêtre prévue : voici une pause plus tôt, avec plus de batterie.':rest?(simplePlan.candidates.length?simplePlan.candidates.length+' bornes vers 1 h 40–2 h de conduite · pause de 20 min.':'Aucune borne compatible trouvée vers 2 h. Faites une pause même sans recharge.'):!needed&&!simplePlan.restDue?'Arrivée estimée à '+Math.round(arrived)+' %.':simplePlan.candidates.length?simplePlan.candidates.length+' borne(s) · arrivée 5–20 %. Sélectionnez une pause pour voir la suite.':'Aucune borne dans la fenêtre prévue. Cherchez plus tôt ; n’attendez pas 5 %.';out.append(p);
     const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent=simpleSteps.length?simpleSteps.length+' pause(s) retenue(s) · hypothèses':'Comment est-ce estimé ?';details.append(summary);out.append(details);
     const note=document.createElement('small');note.textContent='Simulation : autonomie prudente du modèle, conduite et météo non mesurées. Le temps jusqu’à la borne est estimé avec la vitesse moyenne du trajet, hors trafic. Recherche à moins de 5 km à vol d’oiseau : détour routier, accès et services sur place non vérifiés. Si la batterie baisse plus tôt, la recharge est prioritaire. La pause de conduite reste utile même sans borne.';details.append(note);
     if(simpleSteps.length){const ol=document.createElement('ol');for(const step of simpleSteps){const li=document.createElement('li');li.textContent=step;ol.append(li)}details.append(ol);const reset=document.createElement('button');reset.type='button';reset.textContent='Recommencer les pauses';reset.onclick=()=>{simpleSOC=simpleStartSOC;simpleReset();show('route')};details.append(reset)}
     return simplePlan.candidates.map(c=>c.site);
   }
+
+  function renderPauseChoices(matches){
+    let box=$('simple-pause-choices');
+    if(!box){box=document.createElement('div');box.id='simple-pause-choices';box.className='simple-pause-choices';$('simple-journey').append(box);}
+    if(!route||!simplePlan){box.hidden=true;return;}box.hidden=false;
+    const available=matches.map(r=>simpleCandidates.get(key(r.site))).filter(Boolean),chosen=available.slice(0,3);
+    const signature=JSON.stringify(chosen.map(c=>[key(c.site),Math.round(c.arrival),Math.round(c.drivingMinutes)]))+'|'+available.length+'|'+simplePlan.candidates.length;
+    if(box.dataset.signature===signature)return;box.dataset.signature=signature;box.replaceChildren();
+    if(!available.length&&simplePlan.candidates.length){const p=document.createElement('p');p.textContent='Des bornes compatibles sont masquées par vos filtres.';const b=document.createElement('button');b.type='button';b.textContent='Afficher les bornes compatibles';b.onclick=()=>$('reset-quick').click();box.append(p,b);return;}
+    chosen.forEach((c,i)=>{const b=document.createElement('button');b.type='button';b.className='pause-choice';const title=document.createElement('strong');title.textContent=(i?'Autre borne : ':'Voir la pause : ')+displayName(c.site);const info=document.createElement('span');info.textContent='≈ '+Math.round(c.drivingMinutes)+' min de conduite · arrivée '+Math.round(c.arrival)+' %'+(c.kind==='rest'?' · petite recharge de 20 min':' · recharge avant de continuer');b.append(title,info);b.onclick=()=>openStation(c.site);box.append(b);});
+  }
+
   function simpleChargeCard(s){
     if(!profile?.rangeKm||simpleSOC===null)return '<div class="simple-estimate"><p>Choisissez votre voiture et votre batterie de départ pour estimer la recharge.</p><button type="button" data-open-mycar>Choisir ma voiture</button></div>';
     const candidate=simpleCandidates.get(key(s)),from=candidate?candidate.arrival:simpleSOC,rows=(equipment[key(s)]||[]).filter(r=>profile.plugs.includes(r[0])&&r[1]>0).sort((a,b)=>Math.min(b[1],b[0]===0?profile.ac:profile.dc)-Math.min(a[1],a[0]===0?profile.ac:profile.dc)),best=rows[0];
