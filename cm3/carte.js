@@ -348,9 +348,9 @@
   
     // Pauses de recharge : batterie basse ou courte recharge pendant une pause de conduite.
   let simpleStartSOC=null,simpleSOC=null,simpleAnchor=0,simpleCross=0,simplePlan=null,simpleCandidates=new Map(),simpleSteps=[];
-  function simpleReset(){simpleAnchor=0;simpleCross=0;simplePlan=null;simpleCandidates.clear();simpleSteps=[];if($('simple-journey'))$('simple-journey').hidden=true;}
+  function simpleReset(){resetFinalRoute();simpleAnchor=0;simpleCross=0;simplePlan=null;simpleCandidates.clear();simpleSteps=[];if($('simple-journey'))$('simple-journey').hidden=true;}
   function simplePlanSites(input){
-    simpleCandidates.clear();if(!route||!profile?.rangeKm||simpleSOC===null)return input;
+    simpleCandidates.clear();if(finalizedRoute){$('simple-journey').hidden=true;retainedPauses.forEach(s=>simpleCandidates.set(key(s.site),{site:s.site,arrival:s.finalArrival,kind:s.kind,drivingMinutes:s.finalDriving}));return retainedPauses.map(s=>s.site);}if(!route||!profile?.rangeKm||simpleSOC===null)return input;
     const line=window.RechargeJourney.prepareLine(route.coordinates,route.distance/1000);
     const compatible=input.filter(s=>compatibleEquipment(equipment[key(s)]||[],{...profile,filter:true}));
     simplePlan=window.RechargeJourney.planNextPause(compatible,line,profile,simpleSOC,simpleAnchor,simpleCross,route.duration/60);
@@ -362,10 +362,10 @@
     const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent=simpleSteps.length?simpleSteps.length+' pause(s) retenue(s) · hypothèses':'Comment est-ce estimé ?';details.append(summary);out.append(details);
     const note=document.createElement('small');note.textContent='Simulation : autonomie prudente du modèle, conduite et météo non mesurées. Le temps jusqu’à la borne est estimé avec la vitesse moyenne du trajet, hors trafic. Recherche à moins de 5 km à vol d’oiseau : détour routier, accès et services sur place non vérifiés. Si la batterie baisse plus tôt, la recharge est prioritaire. La pause de conduite reste utile même sans borne.';details.append(note);
     if(simpleSteps.length){const ol=document.createElement('ol');for(const step of simpleSteps){const li=document.createElement('li');li.textContent=step;ol.append(li)}details.append(ol);const reset=document.createElement('button');reset.type='button';reset.textContent='Recommencer les pauses';reset.onclick=()=>{simpleSOC=simpleStartSOC;simpleReset();show('route')};details.append(reset)}
-    return simplePlan.candidates.map(c=>c.site);
+    finishControl(out);return simplePlan.candidates.map(c=>c.site);
   }
 
-  function renderPauseChoices(matches){
+  function renderPauseChoices(matches){if(finalizedRoute)return;
     let box=$('simple-pause-choices');
     if(!box){box=document.createElement('div');box.id='simple-pause-choices';box.className='simple-pause-choices';$('simple-journey').append(box);}
     if(!route||!simplePlan){box.hidden=true;return;}box.hidden=false;
@@ -388,10 +388,37 @@
     if(rest){try{const e=window.RechargeJourney.shortCharge(estimateCharge,params,20);target=e.target;html+=' → <strong>≈ '+fmt(target)+' %</strong></p><div class="simple-estimate-values"><strong>20 min<small>pause proposée</small></strong><strong>+'+fmt(e.gain)+' points<small>de batterie estimés</small></strong></div><p><strong>≈ '+fmt(e.cost,2)+' €</strong> · '+(tariff?'coût indicatif':'simulation de coût')+'</p><p class="hint">Recharge limitée à 80 %. '+(e.gain===0?'Votre batterie est déjà suffisamment haute : vous pouvez simplement faire une pause.':'Gain indicatif pour au plus 20 min de branchement ; préparation et attente non comprises.')+'</p>';}catch(e){html+='</p><p>Petite recharge non estimable pour cette prise.</p>';}}
     else {html+=' → <strong>80 %</strong></p>';if(from>=80)html+='<p>Votre batterie est déjà au-dessus de l’objectif de 80 %.</p>';else {try{const e=estimateCharge({...params,to:80});target=80;html+='<div class="simple-estimate-values"><strong>'+fmt(e.low)+'–'+fmt(e.high)+' min<small>durée théorique</small></strong><strong>≈ '+fmt(e.costLow,2)+' €<small>'+(tariff?'coût indicatif':'simulation de coût')+'</small></strong></div>';}catch(e){html+='<p>Estimation indisponible pour cette prise.</p>';}}}
     html+='<p class="hint">'+(tariff?esc(priceLabel(tariff))+' · '+esc(tariff[1]||'date inconnue'):'Tarif inconnu : hypothèse de 0,50 €/kWh, ce n’est pas le prix de cette station.')+' Hors abonnements et frais supplémentaires. Durée et gain variables selon température, batterie et puissance réelle.</p>';
-    if(candidate){candidate.departureSOC=target;html+='<button type="button" data-simple-stop="'+esc(key(s))+'">'+(rest?'Retenir cette pause de 20 min':'Retenir cette pause et voir la suite')+'</button>';}
+    if(candidate&&!finalizedRoute){candidate.departureSOC=target;candidate.params=params;html+='<button type="button" data-simple-stop="'+esc(key(s))+'">'+(rest?'Retenir cette pause de 20 min':'Retenir cette pause et voir la suite')+'</button>';}
     return html+'</div>';
   }
-  document.addEventListener('click',async e=>{const b=e.target.closest('[data-simple-stop]');if(!b)return;const c=simpleCandidates.get(b.dataset.simpleStop);if(!c||!Number.isFinite(c.departureSOC))return;simpleSteps.push(displayName(c.site)+' · '+(c.kind==='rest'?'pause de 20 min':'recharge')+' · '+fmt(c.arrival)+' % → '+fmt(c.departureSOC)+' %');simpleAnchor=c.along;simpleCross=c.cross;simpleSOC=c.departureSOC;await show('route');});
+  document.addEventListener('click',async e=>{const b=e.target.closest('[data-simple-stop]');if(!b)return;const c=simpleCandidates.get(b.dataset.simpleStop);if(!c||!Number.isFinite(c.departureSOC))return;retainedPauses.push({site:c.site,kind:c.kind,params:{...c.params}});simpleSteps.push(displayName(c.site)+' · '+(c.kind==='rest'?'pause de 20 min':'recharge')+' · '+fmt(c.arrival)+' % → '+fmt(c.departureSOC)+' %');simpleAnchor=c.along;simpleCross=c.cross;simpleSOC=c.departureSOC;await show('route');});
+
+    let retainedPauses=[],finalizedRoute=false,baseRouteBeforeFinal=null;
+  function resetFinalRoute(){retainedPauses=[];finalizedRoute=false;baseRouteBeforeFinal=null;document.body.classList.remove('journey-finalized');if($('final-route-panel'))$('final-route-panel').hidden=true;}
+  function finishControl(out){
+    if(!window.RechargeFinalRoute||!$('final-route-panel'))return;
+    if(!$('finish-route')){const b=document.createElement('button');b.id='finish-route';b.type='button';b.className='finish-route';b.textContent='Mettre à jour mon itinéraire';b.onclick=finalizeRoute;const status=document.createElement('p');status.id='finish-route-status';status.setAttribute('role','status');out.append(b,status);}
+  }
+  async function finalizeRoute(){
+    if(!route)return;const b=$('finish-route'),status=$('finish-route-status'),generation=++routeRevision,source=route;b.disabled=true;status.textContent='Recalcul du trajet avec vos pauses…';
+    try{
+      const points=window.RechargeFinalRoute.coordinates(source.endpoints,retainedPauses),response=await fetchJSON(window.RechargeFinalRoute.routeURL(points));if(generation!==routeRevision)return;
+      const r=response.routes?.[0];if(response.code!=='Ok'||!r?.geometry?.coordinates?.length)throw Error('Itinéraire avec les pauses indisponible. Réessayez.');
+      const check=window.RechargeFinalRoute.assess(r.legs,profile,simpleStartSOC,retainedPauses,estimateCharge,window.RechargeJourney.shortCharge);
+      retainedPauses.forEach((s,i)=>{s.finalArrival=check.details[i].arrival;s.finalDriving=r.legs[i].duration/60});
+      baseRouteBeforeFinal=source;route={...source,coordinates:r.geometry.coordinates,distance:r.distance,duration:r.duration};finalizedRoute=true;await show('route');if(generation!==routeRevision)return;
+      const panel=$('final-route-panel');panel.hidden=false;panel.replaceChildren();const h=document.createElement('h2');h.tabIndex=-1;h.textContent='Votre itinéraire est prêt';const text=document.createElement('p');text.textContent=fmt(r.distance/1000)+' km · '+durationLabel(check.driving)+' de conduite + '+durationLabel(check.pause)+' de pauses · arrivée estimée '+fmt(check.arrival)+' %.';panel.append(h,text);
+      const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Mes pauses et les étapes de navigation';details.append(summary);
+      const ol=document.createElement('ol');retainedPauses.forEach((s,i)=>{const li=document.createElement('li');li.textContent=displayName(s.site)+' · arrivée '+fmt(check.details[i].arrival)+' % → '+fmt(check.details[i].departure)+' % · pause ≈ '+fmt(check.details[i].minutes)+' min';ol.append(li)});details.append(ol);
+      const nav=window.RechargeFinalRoute.navigation(points),links=document.createElement('div');links.className='route-links';function add(url,label,box=links){const a=document.createElement('a');a.href=url;a.textContent=label;a.target='_blank';a.rel='noopener noreferrer';box.append(a)}
+      nav.google.forEach((url,i)=>add(url,nav.google.length===1?'Google Maps · trajet complet':'Google Maps · partie '+(i+1)+'/'+nav.google.length));add(nav.apple,'Plans Apple · trajet complet');add(nav.steps[0].waze,'Waze · prochaine étape');panel.append(links);
+      const label=document.createElement('label');label.textContent='Naviguer vers une étape';const select=document.createElement('select');select.id='final-navigation-step';[...retainedPauses.map(s=>displayName(s.site)),'Destination finale'].forEach((name,i)=>select.append(new Option((i+1)+'. '+name,String(i))));label.append(select);details.append(label);const stepLinks=document.createElement('div');stepLinks.className='route-links';const refreshLinks=()=>{stepLinks.replaceChildren();const n=nav.steps[Number(select.value)];add(n.waze,'Waze · étape choisie',stepLinks);add(n.apple,'Plans Apple · étape choisie',stepLinks);add(n.google,'Google Maps · étape choisie',stepLinks)};select.onchange=refreshLinks;refreshLinks();details.append(stepLinks);panel.append(details);
+      const note=document.createElement('small');note.textContent='Hors trafic, attente et accès au parking. Batterie et recharge restent estimées. Vérifiez le sens d’accès aux bornes et les étapes dans votre application. Plans Apple multi-étapes nécessite une version récente ; sinon utilisez les liens par étape. Votre application de navigation reçoit les étapes lorsque vous cliquez.';panel.append(note);
+      const edit=document.createElement('button');edit.type='button';edit.textContent='Revoir mes pauses';edit.onclick=()=>{route=baseRouteBeforeFinal;finalizedRoute=false;document.body.classList.remove('journey-finalized');panel.hidden=true;show('route');$('app-search').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'})};panel.append(edit);
+      document.body.classList.add('journey-finalized');switchResultView('map');$('station-detail').hidden=true;map.invalidateSize();fit();panel.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});h.focus({preventScroll:true});
+    }catch(e){if(generation===routeRevision){finalizedRoute=false;status.textContent=e.message;}}
+    finally{b.disabled=false;}
+  }
 
   window.RechargeMap={
     profile(){return profile;},
