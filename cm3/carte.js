@@ -345,21 +345,21 @@
   window.addEventListener('departement-change',event=>{clearRoute(false);if(origin){stopWatch();origin=null;window.rechargeNearbyActive=false;$('leave-nearby').hidden=true;$('near-status').textContent='Vue par département. Localisation arrêtée.';}show(event.detail);});
   window.addEventListener('vue-change',event=>{timers();if(event.detail==='carte'&&map){requestAnimationFrame(fit);if(!lastFetched||Date.now()-lastFetched>60000)refresh();}});
   
-    // Parcours simplifié : les paramètres techniques restent dans le profil enregistré.
+    // Pauses de recharge : batterie basse ou courte recharge pendant une pause de conduite.
   let simpleStartSOC=null,simpleSOC=null,simpleAnchor=0,simpleCross=0,simplePlan=null,simpleCandidates=new Map(),simpleSteps=[];
   function simpleReset(){simpleAnchor=0;simpleCross=0;simplePlan=null;simpleCandidates.clear();simpleSteps=[];if($('simple-journey'))$('simple-journey').hidden=true;}
   function simplePlanSites(input){
     simpleCandidates.clear();if(!route||!profile?.rangeKm||simpleSOC===null)return input;
     const line=window.RechargeJourney.prepareLine(route.coordinates,route.distance/1000);
     const compatible=input.filter(s=>compatibleEquipment(equipment[key(s)]||[],{...profile,filter:true}));
-    simplePlan=window.RechargeJourney.planStations(compatible,line,profile,simpleSOC,simpleAnchor,simpleCross);
+    simplePlan=window.RechargeJourney.planNextPause(compatible,line,profile,simpleSOC,simpleAnchor,simpleCross,route.duration/60);
     simplePlan.candidates.forEach(c=>simpleCandidates.set(key(c.site),c));
-    const out=$('simple-journey');out.hidden=false;const arrived=simplePlan.destinationSOC;
+    const out=$('simple-journey');out.hidden=false;const arrived=simplePlan.destinationSOC,rest=simplePlan.kind==='rest',needed=arrived<20;
     out.replaceChildren();const strong=document.createElement('strong');
-    strong.textContent=arrived>=20?'Pas de recharge nécessaire selon cette estimation':simplePlan.candidates.length?'Choisissez votre prochaine pause':'Aucune borne compatible trouvée dans la fenêtre 20–5 %';out.append(strong);
-    const p=document.createElement('p');p.textContent=arrived>=20?'Arrivée estimée à '+Math.round(arrived)+' %.':simplePlan.candidates.length?simplePlan.candidates.length+' bornes · arrivée 5–20 %. Privilégiez 20 %.':'Cherchez une pause plus tôt ; n’attendez pas 5 %.';out.append(p);
+    strong.textContent=rest?'Une pause avec une petite recharge ?':!needed&&!simplePlan.restDue?'Pas de recharge nécessaire selon cette estimation':simplePlan.candidates.length?'Choisissez votre prochaine pause':'Prévoyez une pause plus tôt';out.append(strong);
+    const p=document.createElement('p');p.textContent=rest?(simplePlan.candidates.length?simplePlan.candidates.length+' bornes vers 1 h 40–2 h de conduite · pause de 20 min.':'Aucune borne compatible trouvée vers 2 h. Faites une pause même sans recharge.'):!needed&&!simplePlan.restDue?'Arrivée estimée à '+Math.round(arrived)+' %.':simplePlan.candidates.length?simplePlan.candidates.length+' bornes · arrivée 5–20 %. Privilégiez 20 %.':'Aucune borne dans la fenêtre prévue. Cherchez plus tôt ; n’attendez pas 5 %.';out.append(p);
     const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent=simpleSteps.length?simpleSteps.length+' pause(s) retenue(s) · hypothèses':'Comment est-ce estimé ?';details.append(summary);out.append(details);
-    const note=document.createElement('small');note.textContent='Simulation : autonomie prudente du modèle, conduite et météo non mesurées. Couloir de 5 km à vol d’oiseau ; détour routier et état de la borne à vérifier.';details.append(note);
+    const note=document.createElement('small');note.textContent='Simulation : autonomie prudente du modèle, conduite et météo non mesurées. Le temps jusqu’à la borne est estimé avec la vitesse moyenne du trajet, hors trafic. Recherche à moins de 5 km à vol d’oiseau : détour routier, accès et services sur place non vérifiés. Si la batterie baisse plus tôt, la recharge est prioritaire. La pause de conduite reste utile même sans borne.';details.append(note);
     if(simpleSteps.length){const ol=document.createElement('ol');for(const step of simpleSteps){const li=document.createElement('li');li.textContent=step;ol.append(li)}details.append(ol);const reset=document.createElement('button');reset.type='button';reset.textContent='Recommencer les pauses';reset.onclick=()=>{simpleSOC=simpleStartSOC;simpleReset();show('route')};details.append(reset)}
     return simplePlan.candidates.map(c=>c.site);
   }
@@ -367,15 +367,20 @@
     if(!profile?.rangeKm||simpleSOC===null)return '<div class="simple-estimate"><p>Choisissez votre voiture et votre batterie de départ pour estimer la recharge.</p><button type="button" data-open-mycar>Choisir ma voiture</button></div>';
     const candidate=simpleCandidates.get(key(s)),from=candidate?candidate.arrival:simpleSOC,rows=(equipment[key(s)]||[]).filter(r=>profile.plugs.includes(r[0])&&r[1]>0).sort((a,b)=>Math.min(b[1],b[0]===0?profile.ac:profile.dc)-Math.min(a[1],a[0]===0?profile.ac:profile.dc)),best=rows[0];
     if(!best)return '<p>Pas de prise compatible renseignée pour cette voiture.</p>';
-    const tariff=sitePrice(s),price=tariff?tariff[0]:.5;
-    let html='<div class="simple-estimate"><p class="eyebrow">VOTRE PAUSE RECHARGE</p><p>'+ (candidate?'Batterie estimée à l’arrivée':'Hypothèse : batterie identique au niveau saisi')+' : <strong>'+fmt(from)+' %</strong> → <strong>80 %</strong></p>';
-    if(from>=80)html+='<p>Votre batterie est déjà au-dessus de l’objectif de 80 %.</p>';
-    else {try{const e=estimateCharge({battery:profile.battery,from:Math.max(0,from),to:80,station:best[1],ac:profile.ac,dc:profile.dc,plug:best[0],cold:false,price,fixed:0,minute:0});html+='<div class="simple-estimate-values"><strong>'+fmt(e.low)+'–'+fmt(e.high)+' min<small>durée théorique</small></strong><strong>≈ '+fmt(e.costLow,2)+' €<small>'+(tariff?'coût indicatif':'simulation de coût')+'</small></strong></div><p class="hint">'+(tariff?esc(priceLabel(tariff))+' · '+esc(tariff[1]||'date inconnue'):'Tarif inconnu : hypothèse de 0,50 €/kWh, ce n’est pas le prix de cette station.')+' Hors abonnements et frais supplémentaires. Durée variable selon batterie, température et puissance réellement fournie.</p>';}catch(e){html+='<p>Estimation indisponible pour cette prise.</p>';}}
-    if(candidate)html+='<button type="button" data-simple-stop="'+esc(key(s))+'">Retenir cette pause et voir la suite</button>';
+    const tariff=sitePrice(s),price=tariff?tariff[0]:.5,rest=candidate?.kind==='rest',params={battery:profile.battery,from:Math.max(0,from),station:best[1],ac:profile.ac,dc:profile.dc,plug:best[0],cold:false,price,fixed:0,minute:0};
+    let html='<div class="simple-estimate"><p class="eyebrow">'+(rest?'PAUSE DE 20 MIN · PETITE RECHARGE':'VOTRE PAUSE RECHARGE')+'</p>';
+    if(candidate)html+='<p>À environ '+fmt(candidate.drivingMinutes)+' min de conduite'+(simpleSteps.length?' depuis la dernière pause':' depuis le départ')+'.</p>';
+    html+='<p>'+(candidate?'Batterie estimée à l’arrivée':'Hypothèse : batterie identique au niveau saisi')+' : <strong>'+fmt(from)+' %</strong>';
+    let target=from;
+    if(rest){try{const e=window.RechargeJourney.shortCharge(estimateCharge,params,20);target=e.target;html+=' → <strong>≈ '+fmt(target)+' %</strong></p><div class="simple-estimate-values"><strong>20 min<small>pause proposée</small></strong><strong>+'+fmt(e.gain)+' points<small>de batterie estimés</small></strong></div><p><strong>≈ '+fmt(e.cost,2)+' €</strong> · '+(tariff?'coût indicatif':'simulation de coût')+'</p><p class="hint">Recharge limitée à 80 %. '+(e.gain===0?'Votre batterie est déjà suffisamment haute : vous pouvez simplement faire une pause.':'Gain indicatif pour au plus 20 min de branchement ; préparation et attente non comprises.')+'</p>';}catch(e){html+='</p><p>Petite recharge non estimable pour cette prise.</p>';}}
+    else {html+=' → <strong>80 %</strong></p>';if(from>=80)html+='<p>Votre batterie est déjà au-dessus de l’objectif de 80 %.</p>';else {try{const e=estimateCharge({...params,to:80});target=80;html+='<div class="simple-estimate-values"><strong>'+fmt(e.low)+'–'+fmt(e.high)+' min<small>durée théorique</small></strong><strong>≈ '+fmt(e.costLow,2)+' €<small>'+(tariff?'coût indicatif':'simulation de coût')+'</small></strong></div>';}catch(e){html+='<p>Estimation indisponible pour cette prise.</p>';}}}
+    html+='<p class="hint">'+(tariff?esc(priceLabel(tariff))+' · '+esc(tariff[1]||'date inconnue'):'Tarif inconnu : hypothèse de 0,50 €/kWh, ce n’est pas le prix de cette station.')+' Hors abonnements et frais supplémentaires. Durée et gain variables selon température, batterie et puissance réelle.</p>';
+    if(candidate){candidate.departureSOC=target;html+='<button type="button" data-simple-stop="'+esc(key(s))+'">'+(rest?'Retenir cette pause de 20 min':'Retenir cette pause et voir la suite')+'</button>';}
     return html+'</div>';
   }
-  document.addEventListener('click',async e=>{const b=e.target.closest('[data-simple-stop]');if(!b)return;const c=simpleCandidates.get(b.dataset.simpleStop);if(!c)return;simpleSteps.push(displayName(c.site)+' · arrivée '+fmt(c.arrival)+' % · recharge prévue à 80 %');simpleAnchor=c.along;simpleCross=c.cross;simpleSOC=80;await show('route');});
-window.RechargeMap={
+  document.addEventListener('click',async e=>{const b=e.target.closest('[data-simple-stop]');if(!b)return;const c=simpleCandidates.get(b.dataset.simpleStop);if(!c||!Number.isFinite(c.departureSOC))return;simpleSteps.push(displayName(c.site)+' · '+(c.kind==='rest'?'pause de 20 min':'recharge')+' · '+fmt(c.arrival)+' % → '+fmt(c.departureSOC)+' %');simpleAnchor=c.along;simpleCross=c.cross;simpleSOC=c.departureSOC;await show('route');});
+
+  window.RechargeMap={
     profile(){return profile;},
     saveSimpleVehicle(p){if(p&&!validProfile(p))throw Error('Profil de voiture incomplet. Choisissez un autre modèle.');profile=p;const saved=saveProfile();updateQuick();if(route){simpleReset();show('route');}else update();window.SimpleUI?.label();return saved;},
     setBattery(value){if(!Number.isFinite(value)||value<5||value>100)throw Error('Batterie de 5 à 100 % attendue.');simpleSOC=value;simpleStartSOC=value;simpleReset();},
